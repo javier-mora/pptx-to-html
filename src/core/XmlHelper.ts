@@ -81,7 +81,7 @@ export class XmlHelper {
         chY: chOff ? XmlHelper.getAttrAsNumber(chOff, "y") : 0,
         chCx: chExt ? XmlHelper.getAttrAsNumber(chExt, "cx") : 0,
         chCy: chExt ? XmlHelper.getAttrAsNumber(chExt, "cy") : 0,
-        rotationDeg: xfrm?.getAttribute("rot") ? Number(xfrm.getAttribute("rot")) / 60000 : 0,
+        rotationDeg: xfrm ? XmlHelper.getAttrAsNumber(xfrm, "rot") / 60000 : 0,
       };
     };
 
@@ -98,6 +98,20 @@ export class XmlHelper {
         y = group.y + (y - group.chY) * sy;
         cx *= sx;
         cy *= sy;
+        // Rotate the child's center around the group's center. The renderer
+        // applies rotation around the child's own center, so its stored x/y
+        // must remain the top-left corner of the unrotated child rectangle.
+        if (group.rotationDeg) {
+          const radians = group.rotationDeg * Math.PI / 180;
+          const cos = Math.cos(radians);
+          const sin = Math.sin(radians);
+          const centerX = group.x + group.cx / 2;
+          const centerY = group.y + group.cy / 2;
+          const dx = x + cx / 2 - centerX;
+          const dy = y + cy / 2 - centerY;
+          x = centerX + dx * cos - dy * sin - cx / 2;
+          y = centerY + dx * sin + dy * cos - cy / 2;
+        }
         rotationDeg += group.rotationDeg;
       }
       parent = parent.parentElement;
