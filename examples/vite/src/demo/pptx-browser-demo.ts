@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
-import { pptxToHtml } from "../../../../dist/index.js";
+import { pptxToHtml } from "../../../../src/index";
 import { createSampleDeck } from "./createSampleDeck";
 
 export class PptxBrowserDemo extends LitElement {
