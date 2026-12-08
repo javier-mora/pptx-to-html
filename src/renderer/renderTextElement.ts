@@ -1,5 +1,5 @@
 import { TextElement } from "../models/SlideElement";
-import { safeColor, safeFontFamily } from "./htmlSafety";
+import { cssFontFamily, safeColor } from "./htmlSafety";
 
 /**
  * Renders a text element as an absolutely positioned HTML <div>.
@@ -17,6 +17,10 @@ export function renderTextElement(el: TextElement): string {
   const justify = el.align?.vertical === "middle" ? "center" : el.align?.vertical === "bottom" ? "flex-end" : "flex-start";
   const inner = el.html ? el.html : escape(el.content);
   const rotation = Number.isFinite(el.rotationDeg) && el.rotationDeg ? `transform:rotate(${el.rotationDeg}deg); transform-origin:center;` : "";
+  // `overflow: visible` mirrors PowerPoint: a text box without autofit does not clip, it lets the
+  // text spill past its frame. Clipping here silently swallows the bottom half of a title that
+  // wrapped one line further than the author's machine did, which reads as a broken deck rather
+  // than as a tight box. The slide wrapper still clips, so text cannot escape the slide.
   return `<div style="
     position: absolute;
     left: ${x}px;
@@ -30,11 +34,11 @@ export function renderTextElement(el: TextElement): string {
     justify-content: ${justify};
     text-align: ${textAlign};
     padding: ${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px;
-    font-family: ${safeFontFamily(el.font?.name)};
+    font-family: ${cssFontFamily(el.font?.name)};
     font-size: ${nf(Number(el.font?.size), 12)}pt;
     font-weight: ${el.font?.weight || "normal"};
     color: ${safeColor(el.font?.color, "#000")};
-    overflow: hidden;
+    overflow: visible;
     white-space: pre-wrap;
     ${rotation}
   ">${inner}</div>`;

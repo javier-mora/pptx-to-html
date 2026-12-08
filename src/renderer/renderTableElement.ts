@@ -1,5 +1,5 @@
 import { TableElement } from "../models/SlideElement";
-import { safeColor, safeFontFamily } from "./htmlSafety";
+import { cssFontFamily, safeColor } from "./htmlSafety";
 
 export function renderTableElement(el: TableElement): string {
   const nf = (n: number, fb = 0) => (Number.isFinite(n) ? n : fb);
@@ -38,7 +38,7 @@ export function renderTableElement(el: TableElement): string {
             ${cell.fillColor ? `background-color:${safeColor(cell.fillColor)};` : ""}
             ${!cell.fillColor && bg ? `background-color:${safeColor(bg)};` : ""}
             ${cell.font?.color ? `color:${safeColor(cell.font.color, "#000")};` : (fontColor ? `color:${safeColor(fontColor, "#000")};` : "")}
-            ${cell.font?.name ? `font-family:${safeFontFamily(cell.font.name)};` : ""}
+            ${cell.font?.name ? `font-family:${cssFontFamily(cell.font.name)};` : ""}
             ${cell.font?.size ? `font-size:${cell.font.size}pt;` : ""}
             ${borderCss}
             ${isHeaderCol ? "font-weight:600;" : ""}

@@ -112,7 +112,7 @@ export class XmlHelper {
     const srgb = el.getElementsByTagNameNS("*", "srgbClr")[0];
     if (srgb) {
       const val = srgb.getAttribute("val");
-      return val ? `#${val}` : undefined;
+      return val ? XmlHelper.applyAlpha(`#${val}`, srgb) : undefined;
     }
 
     // 2. Try <schemeClr val="..."> resolved via themeColors (including aliases)
@@ -128,7 +128,8 @@ export class XmlHelper {
           tx2: "dk2"
         };
         const resolvedKey = aliasMap[val] || val;
-        return themeColors[resolvedKey];
+        const resolved = themeColors[resolvedKey];
+        return resolved ? XmlHelper.applyAlpha(resolved, scheme) : undefined;
       }
       return undefined;
     }
@@ -137,10 +138,37 @@ export class XmlHelper {
     const sys = el.getElementsByTagNameNS("*", "sysClr")[0];
     if (sys) {
       const lastClr = sys.getAttribute("lastClr");
-      return lastClr ? `#${lastClr}` : undefined;
+      return lastClr ? XmlHelper.applyAlpha(`#${lastClr}`, sys) : undefined;
     }
 
     return undefined;
+  }
+
+  /**
+   * Folds a DrawingML `<a:alpha>` transform into the hex color as CSS #RRGGBBAA.
+   *
+   * Without it a translucent shape renders fully opaque. A 45%-transparent black scrim
+   * over a full-bleed picture — a very common way to keep white text readable on a photo —
+   * comes out as a solid black rectangle that hides the picture completely.
+   *
+   * @param hex Color already resolved to `#RGB` or `#RRGGBB`.
+   * @param colorEl The `<a:srgbClr>` / `<a:schemeClr>` / `<a:sysClr>` element that may carry the transform.
+   * @returns The color with an alpha channel appended, or the input unchanged when there is no usable alpha.
+   */
+  private static applyAlpha(hex: string, colorEl: Element): string {
+    // Leave anything that is not a plain opaque hex (e.g. already #RRGGBBAA) untouched.
+    if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex)) return hex;
+
+    const raw = colorEl.getElementsByTagNameNS("*", "alpha")[0]?.getAttribute("val");
+    if (!raw) return hex;
+
+    // ST_Percentage accepts both "55000" (1/1000th of a percent) and "55%".
+    const trimmed = raw.trim();
+    const percent = trimmed.endsWith("%") ? Number(trimmed.slice(0, -1)) : Number(trimmed) / 1000;
+    if (!Number.isFinite(percent) || percent >= 100 || percent < 0) return hex;
+
+    const alpha = Math.round((percent / 100) * 255);
+    return `${hex}${alpha.toString(16).padStart(2, "0")}`;
   }
 
   static extractThemeColors(themeDoc: Document | null): Record<string, string> {
