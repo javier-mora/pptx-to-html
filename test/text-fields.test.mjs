@@ -56,12 +56,12 @@ test("conserva el orden de campos, runs, tabulaciones y saltos", () => {
     run("Diapositiva "), field("7", "slidenum"), element("tab"),
     run("Fecha: "), field("08/12/2026", "datetime1"), element("br"), run("Fin"),
   ));
-  assert.equal(result.content, "Diapositiva 7\tFecha: 08/12/2026 Fin");
+  assert.equal(result.content, "Diapositiva 7\tFecha: 08/12/2026\nFin");
 });
 
 test("incluye campos en HTML de varios párrafos y escapa su contenido", () => {
   const [result] = extract(paragraph(field("7", "slidenum")), paragraph(field("<fecha & hora>", "datetime1")));
-  assert.equal(result.content, "7 <fecha & hora>");
+  assert.equal(result.content, "7\n<fecha & hora>");
   assert.match(result.html, />7<\/span><\/div>/);
   assert.match(result.html, /&lt;fecha &amp; hora&gt;/);
 });
@@ -126,4 +126,23 @@ test("los valores de un párrafo no afectan al siguiente", () => {
   );
   assert.match(result.html, /font-size:40pt;font-weight:bold;color:#FF0000">Título/);
   assert.match(result.html, /font-size:18pt;font-weight:normal;color:#000000">Normal/);
+});
+
+test("conserva saltos simples y consecutivos dentro de un único párrafo", () => {
+  for (const count of [1, 2, 3]) {
+    const [result] = extract(paragraph(
+      run("A"), ...Array.from({ length: count }, () => element("br")), run("B"),
+    ));
+    assert.equal(result.content, `A${"\n".repeat(count)}B`);
+    assert.equal((result.html.match(/<br\b/g) || []).length, count);
+  }
+});
+
+test("conserva saltos en los extremos y separaciones entre párrafos", () => {
+  const [result] = extract(
+    paragraph(element("br"), run("A"), element("br")),
+    paragraph(run("B")),
+  );
+  assert.equal(result.content, "\nA\n\nB");
+  assert.match(result.html, /<br[^>]*><span[^>]*>A<\/span><br[^>]*><\/div>/);
 });

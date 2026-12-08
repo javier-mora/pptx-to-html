@@ -116,7 +116,7 @@ export class TextExtractor {
         }
 
         const paraText = getParagraphText(p);
-        if (paraText) paraText.split(/\n+/).forEach((t) => { if (t) textRuns.push(t); });
+        textRuns.push(paraText);
 
         // Determine bulleting for this paragraph
         const lvlAttr = pPr?.getAttribute("lvl");
@@ -157,7 +157,7 @@ export class TextExtractor {
       const spPr = shape.querySelector("p\\:spPr, spPr");
       color = XmlHelper.getColorFromElement(spPr?.querySelector("*|solidFill") || null, themeColors);
 
-      const content = textRuns.join(" ").trim();
+      const content = textRuns.join("\n");
       // Filter default placeholder sample text for non-slide contexts
       if (opts.context && opts.context !== "slide") {
         const c = content.toLowerCase();
@@ -170,7 +170,7 @@ export class TextExtractor {
           c.includes("hacer clic para editar");
         if (isDefault) continue;
       }
-      if (content === "") continue;
+      if (content.trim() === "") continue;
 
       const xfrm = shape.getElementsByTagNameNS("*", "xfrm")[0];
       const off = xfrm?.getElementsByTagNameNS("*", "off")[0] ?? null;
