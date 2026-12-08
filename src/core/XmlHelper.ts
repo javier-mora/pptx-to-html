@@ -126,7 +126,7 @@ export class XmlHelper {
     const srgb = el.getElementsByTagNameNS("*", "srgbClr")[0];
     if (srgb) {
       const val = srgb.getAttribute("val");
-      return val ? XmlHelper.applyAlpha(`#${val}`, srgb) : undefined;
+      return val ? XmlHelper.applyColorTransforms(`#${val}`, srgb) : undefined;
     }
 
     // 2. Try <schemeClr val="..."> resolved via themeColors (including aliases)
@@ -143,7 +143,7 @@ export class XmlHelper {
         };
         const resolvedKey = aliasMap[val] || val;
         const resolved = themeColors[val] ?? themeColors[resolvedKey];
-        return resolved ? XmlHelper.applyAlpha(resolved, scheme) : undefined;
+        return resolved ? XmlHelper.applyColorTransforms(resolved, scheme) : undefined;
       }
       return undefined;
     }
@@ -152,10 +152,53 @@ export class XmlHelper {
     const sys = el.getElementsByTagNameNS("*", "sysClr")[0];
     if (sys) {
       const lastClr = sys.getAttribute("lastClr");
-      return lastClr ? XmlHelper.applyAlpha(`#${lastClr}`, sys) : undefined;
+      return lastClr ? XmlHelper.applyColorTransforms(`#${lastClr}`, sys) : undefined;
     }
 
     return undefined;
+  }
+
+  /** Apply DrawingML brightness transforms in XML order before opacity. */
+  private static applyColorTransforms(hex: string, colorEl: Element): string {
+    if (!/^#[0-9a-f]{6}$/i.test(hex)) return XmlHelper.applyAlpha(hex, colorEl);
+    let rgb = [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255);
+    let changed = false;
+    const clamp = (value: number) => Math.max(0, Math.min(1, value));
+    for (const transform of Array.from(colorEl.children)) {
+      const raw = transform.getAttribute("val");
+      if (raw === null || raw.trim() === "") continue;
+      const value = raw.endsWith("%") ? Number(raw.slice(0, -1)) / 100 : Number(raw) / 100000;
+      if (!Number.isFinite(value)) continue;
+      const name = transform.localName;
+      if (name === "tint" || name === "shade") {
+        rgb = rgb.map((channel) => clamp(name === "shade" ? channel * value : channel * value + 1 - value));
+        changed = true;
+      } else if (name === "lumMod" || name === "lumOff") {
+        // DrawingML luminance is the lightness component of HSL, not a
+        // multiplier on RGB channels (which would distort saturated colors).
+        const max = Math.max(...rgb);
+        const min = Math.min(...rgb);
+        const lightness = (max + min) / 2;
+        const delta = max - min;
+        const saturation = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lightness - 1));
+        let hue = 0;
+        if (delta !== 0) {
+          if (max === rgb[0]) hue = ((rgb[1] - rgb[2]) / delta + 6) % 6;
+          else if (max === rgb[1]) hue = (rgb[2] - rgb[0]) / delta + 2;
+          else hue = (rgb[0] - rgb[1]) / delta + 4;
+        }
+        const nextLightness = clamp(name === "lumMod" ? lightness * value : lightness + value);
+        const chroma = (1 - Math.abs(2 * nextLightness - 1)) * saturation;
+        const second = chroma * (1 - Math.abs(hue % 2 - 1));
+        const offset = nextLightness - chroma / 2;
+        const sectors = [[chroma, second, 0], [second, chroma, 0], [0, chroma, second],
+          [0, second, chroma], [second, 0, chroma], [chroma, 0, second]];
+        rgb = sectors[Math.floor(hue)].map((channel) => clamp(channel + offset));
+        changed = true;
+      }
+    }
+    const result = changed ? `#${rgb.map((channel) => Math.round(channel * 255).toString(16).padStart(2, "0")).join("")}` : hex;
+    return XmlHelper.applyAlpha(result, colorEl);
   }
 
   /**

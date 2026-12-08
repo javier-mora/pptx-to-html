@@ -182,3 +182,22 @@ test("respeta alias de texto resueltos en el tema", () => {
   });
   assert.equal(result.font.color, "#3B3838");
 });
+
+test("aplica la luminancia del PPTX a los textos y colores de cabecera", () => {
+  const body = extractColoredShape({
+    reference: element("schemeClr", [element("lumMod", [], "", { val: "25000" })], "", { val: "bg2" }),
+    theme: { lt2: "#E7E6E6" },
+  });
+  assert.equal(body.font.color, "#3b3838");
+  const title = extractColoredShape({
+    reference: element("schemeClr", [element("lumMod", [], "", { val: "75000" })], "", { val: "accent6" }),
+    theme: { accent6: "#70AD47" },
+  });
+  assert.equal(title.font.color, "#548235");
+  const light = extractColoredShape({
+    reference: element("schemeClr", [
+      element("lumMod", [], "", { val: "20000" }), element("lumOff", [], "", { val: "80000" }),
+    ], "", { val: "accent6" }), theme: { accent6: "#70AD47" },
+  });
+  assert.equal(light.font.color, "#e2f0d9");
+});
