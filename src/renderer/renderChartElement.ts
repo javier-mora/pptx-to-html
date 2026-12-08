@@ -1,4 +1,5 @@
 import { ChartElement } from "../models/SlideElement";
+import { safeColor } from "./htmlSafety";
 
 export function renderChartElement(el: ChartElement): string {
   const nf = (n: number, fb = 0) => (Number.isFinite(n) ? n : fb);
@@ -7,7 +8,10 @@ export function renderChartElement(el: ChartElement): string {
   const width = Math.max(1, nf(el.size?.width, 0) / 9525);
   const height = Math.max(1, nf(el.size?.height, 0) / 9525);
   const padding = 24; // basic margins for axes/labels
-  const palette = el.palette && el.palette.length > 0 ? el.palette : ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc949"];
+  const defaultPalette = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc949"];
+  const palette = el.palette && el.palette.length > 0
+    ? el.palette.map((color, i) => safeColor(color, defaultPalette[i % defaultPalette.length]))
+    : defaultPalette;
 
   let svg = "";
   if (el.chartType === "column" || el.chartType === "bar") {
@@ -73,7 +77,7 @@ function renderBarLike(el: ChartElement, width: number, height: number, pad: num
     const catBand = chartH / catCount;
     const barH = Math.max(2, (catBand * 0.8) / (stacked ? 1 : el.series.length));
     el.series.forEach((s, si) => {
-      const color = s.color || palette[si % palette.length];
+      const color = safeColor(s.color, palette[si % palette.length]);
       (s.values || []).forEach((v, ci) => {
         const baseY = pad + ci * catBand + (catBand - (stacked ? barH : el.series.length * barH)) / 2;
         if (stacked) {
@@ -113,7 +117,7 @@ function renderBarLike(el: ChartElement, width: number, height: number, pad: num
     const catBand = chartW / catCount;
     const barW = Math.max(2, (catBand * 0.8) / (stacked ? 1 : el.series.length));
     el.series.forEach((s, si) => {
-      const color = s.color || palette[si % palette.length];
+      const color = safeColor(s.color, palette[si % palette.length]);
       (s.values || []).forEach((v, ci) => {
         const baseX = pad + ci * catBand + (catBand - (stacked ? barW : el.series.length * barW)) / 2;
         if (stacked) {
@@ -181,7 +185,7 @@ function renderLine(el: ChartElement, width: number, height: number, pad: number
   const totals = percent ? new Array(catCount).fill(0).map((_, i) => el.series.reduce((acc, sr) => acc + ((sr.values || [])[i] || 0), 0)) : undefined;
 
   el.series.forEach((s, si) => {
-    const color = s.color || palette[si % palette.length];
+    const color = safeColor(s.color, palette[si % palette.length]);
     let d = "";
     (s.values || []).forEach((v, i) => {
       const x = pad + i * xStep;
@@ -238,7 +242,7 @@ function renderArea(el: ChartElement, width: number, height: number, pad: number
   const negativeBaseline = new Array(catCount).fill(0);
 
   el.series.forEach((s, si) => {
-    const color = s.color || palette[si % palette.length];
+    const color = safeColor(s.color, palette[si % palette.length]);
     const topY: number[] = [];
     const botY: number[] = [];
     (s.values || []).forEach((v, i) => {
@@ -320,7 +324,7 @@ function renderPie(el: ChartElement, width: number, height: number, palette: str
     const x2 = cx + r * Math.cos(end);
     const y2 = cy + r * Math.sin(end);
     const large = end - start > Math.PI ? 1 : 0;
-    const color = (s0 && s0.ptColors && s0.ptColors[i]) || (s0 && s0.color) || palette[i % palette.length];
+    const color = safeColor(s0?.ptColors?.[i], safeColor(s0?.color, palette[i % palette.length]));
     // SVG arcs with identical start/end points draw nothing. A 100% slice
     // needs an explicit circle instead.
     const d = frac >= 1
@@ -375,7 +379,7 @@ function renderScatter(el: ChartElement, width: number, height: number, pad: num
     parts.push(`<line x1="${pad}" y1="${ty}" x2="${width - pad}" y2="${ty}" stroke="#eee" stroke-width="1" />`);
   });
   el.series.forEach((s, si) => {
-    const color = s.color || palette[si % palette.length];
+    const color = safeColor(s.color, palette[si % palette.length]);
     (s.points || []).forEach((p) => {
       const x = pad + ((p.x - minX) / Math.max(1e-9, maxX - minX)) * chartW;
       const y = height - pad - ((p.y - minY) / Math.max(1e-9, maxY - minY)) * chartH;
@@ -461,7 +465,7 @@ function renderLegend(el: ChartElement, width: number, pad: number, palette: str
   const y = pad - 12;
   const parts: string[] = [];
   el.series.forEach((s, i) => {
-    const color = s.color || palette[i % palette.length];
+    const color = safeColor(s.color, palette[i % palette.length]);
     const label = s.name || `Series ${i + 1}`;
     parts.push(`<rect x="${x}" y="${y}" width="10" height="10" fill="${color}" />`);
     parts.push(`<text x="${x + 14}" y="${y + 9}" font-size="10" fill="#333">${escape(label)}</text>`);
