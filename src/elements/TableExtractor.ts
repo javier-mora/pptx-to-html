@@ -53,10 +53,8 @@ export class TableExtractor {
           // must not become a second HTML <td>; the originating cell already
           // carries gridSpan/rowSpan.
           const isMergedContinuation =
-            tcPr?.getAttribute("hMerge") === "1" || tcPr?.getAttribute("hMerge") === "true"
-            || tcPr?.getAttribute("vMerge") === "1" || tcPr?.getAttribute("vMerge") === "true"
-            || !!tcPr?.getElementsByTagNameNS("*", "hMerge")[0]
-            || !!tcPr?.getElementsByTagNameNS("*", "vMerge")[0];
+            tc.getAttribute("hMerge") === "1" || tc.getAttribute("hMerge") === "true"
+            || tc.getAttribute("vMerge") === "1" || tc.getAttribute("vMerge") === "true";
           if (isMergedContinuation) continue;
           const txBody = tc.getElementsByTagNameNS("*", "txBody")[0] ?? null;
           const { text, font, align, padding } = this.extractCellText(txBody, themeColors, tc);
@@ -64,11 +62,11 @@ export class TableExtractor {
           const fillColor = this.extractFillColor(tcPr, themeColors);
           const borders = this.extractCellBorders(tcPr, themeColors);
           const cell: TableCell = { text, font, align, padding, fillColor, borders };
-          // Spans (basic)
-          const gridSpan = tcPr?.getElementsByTagNameNS("*", "gridSpan")[0] ?? null;
-          const rowSpan = tcPr?.getElementsByTagNameNS("*", "rowSpan")[0] ?? null;
-          if (gridSpan) cell.colSpan = Number(gridSpan.getAttribute("val") || 1);
-          if (rowSpan) cell.rowSpan = Number(rowSpan.getAttribute("val") || 1);
+          // DrawingML stores merge spans on a:tc, alongside continuation flags.
+          const gridSpan = Number(tc.getAttribute("gridSpan"));
+          const rowSpan = Number(tc.getAttribute("rowSpan"));
+          if (Number.isSafeInteger(gridSpan) && gridSpan > 0) cell.colSpan = gridSpan;
+          if (Number.isSafeInteger(rowSpan) && rowSpan > 0) cell.rowSpan = rowSpan;
           cells.push(cell);
         }
         rows.push({ cells });
