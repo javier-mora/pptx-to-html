@@ -29,6 +29,30 @@ export class ShapeExtractor {
       const shapeType = prstGeom?.getAttribute("prst") ?? "rect";
 
       const spPr = shape.getElementsByTagNameNS("*", "spPr")[0];
+      let connectorPoints: ShapeElement["connectorPoints"];
+      if (shape.localName === "cxnSp") {
+        const adjustments: Record<string, number> = {};
+        for (const guide of Array.from(prstGeom?.getElementsByTagNameNS("*", "gd") ?? [])) {
+          const match = guide.getAttribute("fmla")?.match(/^val\s+(-?\d+)$/);
+          if (match) adjustments[guide.getAttribute("name") || ""] = Number(match[1]) / 1000;
+        }
+        const a = adjustments.adj1 ?? 50;
+        const b = adjustments.adj2 ?? 50;
+        const c = adjustments.adj3 ?? 50;
+        const vertices: Record<string, number[][]> = {
+          straightConnector1: [[0, 0], [100, 100]],
+          bentConnector2: [[0, 0], [100, 0], [100, 100]],
+          bentConnector3: [[0, 0], [a, 0], [a, 100], [100, 100]],
+          bentConnector4: [[0, 0], [a, 0], [a, b], [100, b], [100, 100]],
+          bentConnector5: [[0, 0], [a, 0], [a, b], [c, b], [c, 100], [100, 100]],
+        };
+        const xfrm = spPr?.getElementsByTagNameNS("*", "xfrm")[0];
+        const flipH = ["1", "true"].includes(xfrm?.getAttribute("flipH") || "");
+        const flipV = ["1", "true"].includes(xfrm?.getAttribute("flipV") || "");
+        connectorPoints = vertices[shapeType]?.map(([px, py]) => ({
+          x: flipH ? 100 - px : px, y: flipV ? 100 - py : py,
+        }));
+      }
 
       let fillColor = "transparent";
       let borderColor = "transparent";
@@ -88,6 +112,7 @@ export class ShapeExtractor {
         type: "shape",
         zIndex: XmlHelper.getZIndex(shape, spTree),
         shapeType,
+        connectorPoints,
         position: { x, y },
         size: { width: cx, height: cy },
         fillColor,

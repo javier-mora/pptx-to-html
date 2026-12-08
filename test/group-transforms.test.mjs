@@ -89,3 +89,45 @@ test("mantiene las coordenadas sin grupos y la escala de grupos sin rotación", 
   const grouped = element("spTree", {}, [group(child, 0, [10, 20, 100, 50])]);
   check(XmlHelper.getAbsoluteTransform(child, grouped), { x: 120, y: 280, cx: 80, cy: 80, rotationDeg: 0 });
 });
+
+async function loadModule(input) {
+  const build = await rolldown({ input });
+  try {
+    const { output } = await build.generate({ format: "esm" });
+    return await import(`data:text/javascript;base64,${Buffer.from(output[0].code).toString("base64")}`);
+  } finally { await build.close(); }
+}
+const { ShapeExtractor } = await loadModule("src/elements/ShapeExtractor.ts");
+const { renderShapeElement } = await loadModule("src/renderer/renderShapeElement.ts");
+
+test("el conector de cinco tramos respeta ajustes externos y la inversión horizontal", () => {
+  const xfrm = transform(0, 0, 952500, 952500);
+  const originalGet = xfrm.getAttribute;
+  xfrm.getAttribute = (name) => name === "flipH" ? "1" : originalGet(name);
+  const connector = element("cxnSp", {}, [element("spPr", {}, [xfrm,
+    element("prstGeom", { prst: "bentConnector5" }, [element("avLst", {}, [
+      element("gd", { name: "adj1", fmla: "val -3075" }),
+      element("gd", { name: "adj2", fmla: "val 50000" }),
+      element("gd", { name: "adj3", fmla: "val 103075" }),
+    ])]), element("ln", {}, [element("tailEnd", { type: "triangle" })]),
+  ])]);
+  const [result] = ShapeExtractor.extract(element("spTree", {}, [connector]), {});
+  const points = result.connectorPoints;
+  check(points[0], { x: 100, y: 0 });
+  check(points[1], { x: 103.075, y: 0 });
+  check(points[2], { x: 103.075, y: 50 });
+  check(points[3], { x: -3.075, y: 50 });
+  check(points[4], { x: -3.075, y: 100 });
+  check(points[5], { x: 0, y: 100 });
+  const html = renderShapeElement(result);
+  assert.match(html, /marker-end="url\(#mend-/);
+  assert.doesNotMatch(html, /marker-start=/);
+  assert.match(html, /overflow="visible"/);
+});
+
+test("un conector recto conserva la dirección diagonal al invertir verticalmente", () => {
+  const xfrm = element("xfrm", { flipV: "true" }, [element("off", { x: "0", y: "0" }), element("ext", { cx: "100", cy: "100" })]);
+  const connector = element("cxnSp", {}, [element("spPr", {}, [xfrm, element("prstGeom", { prst: "straightConnector1" })])]);
+  const [result] = ShapeExtractor.extract(element("spTree", {}, [connector]), {});
+  assert.deepEqual(result.connectorPoints, [{ x: 0, y: 100 }, { x: 100, y: 0 }]);
+});

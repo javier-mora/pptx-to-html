@@ -88,6 +88,9 @@ export interface ShapeElement {
   /** Shape type name (e.g. rectangle, ellipse) */
   shapeType: string;
 
+  /** Connector vertices in percentages of its local bounding box. */
+  connectorPoints?: { x: number; y: number }[];
+
   /** Shape position */
   position: Position;
 

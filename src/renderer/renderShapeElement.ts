@@ -56,7 +56,9 @@ export function renderShapeElement(el: ShapeElement, options: { scaleStrokes?: b
     }
 
     // SVG-based shapes using prefixed definition
-    const raw = getSvgPathForShape(el.shapeType);
+    const raw = el.connectorPoints
+      ? `POLYLINE ${el.connectorPoints.map((point) => `${point.x},${point.y}`).join(" ")}`
+      : getSvgPathForShape(el.shapeType);
     return shapeSvg(
       x,
       y,
