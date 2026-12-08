@@ -1,5 +1,6 @@
 import { TextElement } from "../models/SlideElement";
 import { XmlHelper } from "../core/XmlHelper";
+import { cssFontFamily, safeColor } from "../renderer/htmlSafety";
 
 /**
  * Responsible for extracting text elements from a slide XML node.
@@ -79,7 +80,7 @@ export class TextExtractor {
       let color: string | undefined = undefined;
       let horizontalAlign: "left" | "center" | "right" | "justify" | undefined = undefined;
 
-      type ParaItem = { kind: "p" | "ul" | "ol"; text: string; lvl: number; listStyle?: string };
+      type ParaItem = { kind: "p" | "ul" | "ol"; text: string; paragraph: Element; lvl: number; listStyle?: string };
       const paraItems: ParaItem[] = [];
 
       // Extract default list styles per level from lstStyle (if present)
@@ -114,46 +115,8 @@ export class TextExtractor {
           horizontalAlign = algn === "ctr" ? "center" : algn === "r" ? "right" : algn.startsWith("just") ? "justify" : "left";
         }
 
-        const runs = p.getElementsByTagNameNS("*", "r");
-        let paraText = getParagraphText(p);
+        const paraText = getParagraphText(p);
         if (paraText) paraText.split(/\n+/).forEach((t) => { if (t) textRuns.push(t); });
-
-        for (const r of Array.from(runs)) {
-          const rPr = r.getElementsByTagNameNS("*", "rPr")[0];
-          if (rPr) {
-            const latin = rPr.getElementsByTagNameNS("*", "latin")[0];
-            fontName = latin?.getAttribute("typeface") ?? fontName;
-
-            const sz = rPr.getAttribute("sz");
-            if (sz) {
-              const n = parseInt(sz, 10);
-              if (Number.isFinite(n)) fontSize = n / 100;
-            }
-
-            const bAttr = rPr.getAttribute("b");
-            if (bAttr === "1") fontWeight = "bold";
-            else if (bAttr === "0") fontWeight = "normal";
-
-            const solidFill = rPr.querySelector("*|solidFill");
-            const candidate = XmlHelper.getColorFromElement(solidFill || null, themeColors);
-            if (candidate) color = candidate;
-          }
-        }
-
-        // Paragraph-level color fallbacks if not set in runs
-        if (!color && pPr) {
-          const endParaRPr = pPr.getElementsByTagNameNS("*", "endParaRPr")[0] ?? null;
-          const endFill = endParaRPr?.querySelector("*|solidFill") || null;
-          const c1 = XmlHelper.getColorFromElement(endFill, themeColors);
-          if (c1) color = c1;
-
-          if (!color) {
-            const defRPrP = pPr.getElementsByTagNameNS("*", "defRPr")[0] ?? null;
-            const defFillP = defRPrP?.querySelector("*|solidFill") || null;
-            const c2 = XmlHelper.getColorFromElement(defFillP, themeColors);
-            if (c2) color = c2;
-          }
-        }
 
         // Determine bulleting for this paragraph
         const lvlAttr = pPr?.getAttribute("lvl");
@@ -187,31 +150,12 @@ export class TextExtractor {
           listStyle = "disc";
         }
 
-        paraItems.push({ kind, text: paraText, lvl: isNaN(lvl) ? 0 : lvl, listStyle });
+        paraItems.push({ kind, text: paraText, paragraph: p, lvl: isNaN(lvl) ? 0 : lvl, listStyle });
       }
 
-      // Fallbacks for color if still undefined
-      if (!color) {
-        // 1. lstStyle defRPr (txBody > lstStyle)
-        const lstDefRPr = txBody.querySelector("*|lstStyle *|defRPr");
-        const lstFill = lstDefRPr?.querySelector("*|solidFill");
-        const c0 = XmlHelper.getColorFromElement(lstFill || null, themeColors);
-        if (c0) color = c0;
-
-        // 2. defRPr from txBody
-        const defRPr = txBody.querySelector("*|defRPr");
-        const defFill = defRPr?.querySelector("*|solidFill");
-        const fallback1 = XmlHelper.getColorFromElement(defFill || null, themeColors);
-        if (fallback1) color = fallback1;
-
-        // 3. spPr from shape
-        if (!color) {
-          const spPr = shape.querySelector("p\\:spPr, spPr");
-          const shapeFill = spPr?.querySelector("*|solidFill");
-          const fallback2 = XmlHelper.getColorFromElement(shapeFill || null, themeColors);
-          if (fallback2) color = fallback2;
-        }
-      }
+      // Resolve only shape-wide color here; paragraph styles stay local.
+      const spPr = shape.querySelector("p\\:spPr, spPr");
+      color = XmlHelper.getColorFromElement(spPr?.querySelector("*|solidFill") || null, themeColors);
 
       const content = textRuns.join(" ").trim();
       // Filter default placeholder sample text for non-slide contexts
@@ -263,22 +207,25 @@ export class TextExtractor {
         }
       }
 
-      // Build rich HTML for bullets/numbering, or whenever a shape has 2+
-      // paragraphs — the plain content fallback joins runs with spaces and
-      // collapses paragraph breaks, so multi-paragraph shapes need the rich
-      // path even without explicit bullets.
+      // Preserve run styles even when the shape contains a single paragraph.
       let richHtml: string | undefined = undefined;
-      if (paraItems.length > 1 || paraItems.some((it) => it.kind !== "p")) {
+      if (paraItems.length > 0) {
         const parts: string[] = [];
         let open: { kind: "ul" | "ol"; listStyle?: string } | null = null;
         for (const it of paraItems) {
+          const baseFont = { name: fontName, size: fontSize, weight: fontWeight, color: color ?? "#000000" };
+          const levelPr = lstStyle?.getElementsByTagNameNS("*", `lvl${it.lvl + 1}pPr`)[0];
+          const levelFont = readRunFont(levelPr?.getElementsByTagNameNS("*", "defRPr")[0], baseFont, themeColors);
+          const pPr = it.paragraph.getElementsByTagNameNS("*", "pPr")[0];
+          const paragraphFont = readRunFont(pPr?.getElementsByTagNameNS("*", "defRPr")[0], levelFont, themeColors);
+          const inlineHtml = renderParagraphRuns(it.paragraph, paragraphFont, themeColors);
           if (it.kind === "p") {
             if (open) {
               parts.push(open.kind === "ul" ? "</ul>" : "</ol>");
               open = null;
             }
             if (it.text.trim()) {
-              parts.push(`<div style="margin-left:${it.lvl * 24}px">${escapeHtml(it.text).replace(/\n/g, "<br>")}</div>`);
+              parts.push(`<div style="margin-left:${it.lvl * 24}px">${inlineHtml}</div>`);
             }
             continue;
           }
@@ -290,7 +237,7 @@ export class TextExtractor {
             parts.push(it.kind === "ul" ? `<ul${style}>` : `<ol${style}>`);
             open = { kind: it.kind, listStyle: it.listStyle };
           }
-          parts.push(`<li style="margin-left:${it.lvl * 24}px">${escapeHtml(it.text).replace(/\n/g, "<br>")}</li>`);
+          parts.push(`<li style="margin-left:${it.lvl * 24}px">${inlineHtml}</li>`);
         }
         if (open) parts.push(open.kind === "ul" ? "</ul>" : "</ol>");
         richHtml = parts.join("");
@@ -322,6 +269,43 @@ export class TextExtractor {
 
     return elements;
   }
+}
+
+type RunFont = TextElement["font"];
+
+function readRunFont(properties: Element | undefined, base: RunFont, themeColors: Record<string, string>): RunFont {
+  if (!properties) return { ...base };
+  const font = { ...base };
+  const latin = properties.getElementsByTagNameNS("*", "latin")[0];
+  if (latin?.getAttribute("typeface")) font.name = latin.getAttribute("typeface")!;
+  const size = Number(properties.getAttribute("sz")) / 100;
+  if (Number.isFinite(size) && size > 0) font.size = size;
+  const bold = properties.getAttribute("b");
+  if (bold === "1" || bold === "true") font.weight = "bold";
+  if (bold === "0" || bold === "false") font.weight = "normal";
+  const fill = properties.getElementsByTagNameNS("*", "solidFill")[0];
+  font.color = XmlHelper.getColorFromElement(fill ?? null, themeColors) ?? font.color;
+  return font;
+}
+
+function renderParagraphRuns(parent: Element, base: RunFont, themeColors: Record<string, string>): string {
+  let html = "";
+  for (const child of Array.from(parent.childNodes)) {
+    if (child.nodeType !== 1) continue;
+    const node = child as Element;
+    if (node.localName === "br") html += "<br>";
+    else if (node.localName === "tab") html += "\t";
+    else if (node.localName === "r" || node.localName === "fld") {
+      // Each run inherits paragraph defaults independently, never its sibling.
+      const properties = Array.from(node.children).find((item) => item.localName === "rPr");
+      const font = readRunFont(properties, base, themeColors);
+      const content = renderParagraphRuns(node, font, themeColors);
+      html += `<span style="font-family:${cssFontFamily(font.name)};font-size:${font.size}pt;font-weight:${font.weight || "normal"};color:${safeColor(font.color, "#000")}">${content}</span>`;
+    } else if (node.localName === "t") {
+      html += escapeHtml(node.textContent ?? "").replace(/\n/g, "<br>");
+    }
+  }
+  return html;
 }
 
 // Extract plain text from a paragraph, respecting runs and explicit breaks

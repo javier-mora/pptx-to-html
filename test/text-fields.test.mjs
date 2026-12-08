@@ -62,7 +62,7 @@ test("conserva el orden de campos, runs, tabulaciones y saltos", () => {
 test("incluye campos en HTML de varios párrafos y escapa su contenido", () => {
   const [result] = extract(paragraph(field("7", "slidenum")), paragraph(field("<fecha & hora>", "datetime1")));
   assert.equal(result.content, "7 <fecha & hora>");
-  assert.match(result.html, />7<\/div>/);
+  assert.match(result.html, />7<\/span><\/div>/);
   assert.match(result.html, /&lt;fecha &amp; hora&gt;/);
 });
 
@@ -70,4 +70,60 @@ test("mantiene compatibilidad con campos que contienen runs y omite campos vací
   const [result] = extract(paragraph(element("fld", [run("12"), run("3")])));
   assert.equal(result.content, "123");
   assert.deepEqual(extract(paragraph(element("fld"))), []);
+});
+
+function styledRun(value, properties, name = "r") {
+  return element(name, [element("rPr", properties.children ?? [], "", properties.attributes), text(value)]);
+}
+
+test("cada fragmento conserva fuente, tamaño, negrita y color", () => {
+  const [result] = extract(paragraph(
+    styledRun("Título", { attributes: { sz: "4000", b: "1" }, children: [
+      element("latin", [], "", { typeface: "Georgia" }),
+      element("solidFill", [element("srgbClr", [], "", { val: "FF0000" })]),
+    ] }),
+    styledRun("detalle", { attributes: { sz: "1000", b: "0" }, children: [
+      element("latin", [], "", { typeface: "Arial" }),
+      element("solidFill", [element("srgbClr", [], "", { val: "0000FF" })]),
+    ] }),
+    run("sin formato"),
+  ));
+  assert.match(result.html, /font-family:Georgia, serif;font-size:40pt;font-weight:bold;color:#FF0000">Título/);
+  assert.match(result.html, /font-family:Arial, sans-serif;font-size:10pt;font-weight:normal;color:#0000FF">detalle/);
+  assert.match(result.html, /font-size:18pt;font-weight:normal;color:#000000">sin formato/);
+});
+
+test("hereda valores de párrafo sin propagar estilos entre hermanos y conserva listas", () => {
+  const defaults = element("defRPr", [], "", { sz: "2400", b: "1" });
+  const [result] = extract(paragraph(
+    element("pPr", [defaults, element("buChar", [], "", { char: "•" })]),
+    styledRun("pequeño", { attributes: { sz: "1000", b: "false" } }),
+    run("heredado"),
+    styledRun("7", { attributes: { sz: "1400" } }, "fld"),
+  ));
+  assert.match(result.html, /<ul/);
+  assert.match(result.html, /font-size:10pt;font-weight:normal[^>]*>pequeño/);
+  assert.match(result.html, /font-size:24pt;font-weight:bold[^>]*>heredado/);
+  assert.match(result.html, /font-size:14pt;font-weight:bold[^>]*>7/);
+});
+
+test("escapa texto y rechaza fuentes que intentan introducir HTML", () => {
+  const [result] = extract(paragraph(styledRun('<script>&"', {
+    attributes: { sz: "NaN" },
+    children: [element("latin", [], "", { typeface: '\"><img src=x onerror=alert(1)>' })],
+  })));
+  assert.match(result.html, /font-family:Arial, sans-serif;font-size:18pt/);
+  assert.match(result.html, /&lt;script&gt;&amp;&quot;/);
+  assert.doesNotMatch(result.html, /<script|<img|onerror/);
+});
+
+test("los valores de un párrafo no afectan al siguiente", () => {
+  const [result] = extract(
+    paragraph(element("pPr", [element("defRPr", [
+      element("solidFill", [element("srgbClr", [], "", { val: "FF0000" })]),
+    ], "", { sz: "4000", b: "1" })]), run("Título")),
+    paragraph(run("Normal")),
+  );
+  assert.match(result.html, /font-size:40pt;font-weight:bold;color:#FF0000">Título/);
+  assert.match(result.html, /font-size:18pt;font-weight:normal;color:#000000">Normal/);
 });
