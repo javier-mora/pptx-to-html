@@ -67,3 +67,56 @@ test("conserva paletas y colores por punto y usa la serie si un punto es inváli
   assert.match(html, /fill="#123456"/);
   assert.doesNotMatch(html, /bad/);
 });
+
+test("los huecos de la caché no invalidan el dominio ni desplazan categorías", () => {
+  for (const chartType of ["column", "bar", "line", "area"]) {
+    for (const stackedMode of ["none", "stacked", "percent"]) {
+      for (const entries of [[], [[1, 5]], [[0, -2], [2, 5]]]) {
+        const values = new Array(3);
+        for (const [index, value] of entries) values[index] = value;
+        const el = chart(chartType, {
+          categories: ["A", "B", "C"],
+          series: [{ values }],
+          stackedMode,
+        });
+        const html = renderChartElement(el);
+        assert.doesNotMatch(html, /NaN|Infinity|undefined/,
+          `${chartType}: ${stackedMode}: ${JSON.stringify(entries)}`);
+        if (entries.length && ["column", "bar"].includes(chartType)) {
+          assert.match(html, /<rect[^>]+(?:width|height)="[1-9]/);
+        }
+        if (entries.length && ["line", "area"].includes(chartType)) {
+          // The 500px plot has padding 24: category B must stay at x=250.
+          const x = entries[0][0] === 1 ? 250 : 24;
+          assert.match(html, new RegExp(`<path d="\\s*M ${x} `));
+        }
+      }
+    }
+  }
+});
+
+test("las líneas comienzan un segmento nuevo después de una categoría sin datos", () => {
+  const values = new Array(3);
+  values[0] = 2;
+  values[2] = 4;
+  const html = renderChartElement(chart("line", {
+    categories: ["A", "B", "C"], series: [{ values }],
+  }));
+  assert.match(html, /<path d="\s*M 24 [\d.]+ M 476 [\d.]+"/);
+});
+
+test("el dominio conserva los extremos de varias series con índices omitidos", () => {
+  const first = new Array(3);
+  first[1] = -5;
+  const second = new Array(3);
+  second[0] = 10;
+  second[2] = 0;
+  const html = renderChartElement(chart("line", {
+    categories: ["A", "B", "C"],
+    series: [{ values: first }, { values: second }],
+  }));
+  // The domain [-5, 10] maps to y=276 and y=24 in the 300px chart.
+  assert.match(html, /<path d="\s*M 250 276"/);
+  assert.match(html, /<path d="\s*M 24 24 M 476 192"/);
+  assert.doesNotMatch(html, /NaN|Infinity|undefined/);
+});

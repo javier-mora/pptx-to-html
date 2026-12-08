@@ -187,7 +187,9 @@ function renderLine(el: ChartElement, width: number, height: number, pad: number
   el.series.forEach((s, si) => {
     const color = safeColor(s.color, palette[si % palette.length]);
     let d = "";
+    let previousIndex = -2;
     (s.values || []).forEach((v, i) => {
+      if (!Number.isFinite(v)) return;
       const x = pad + i * xStep;
       let val = v;
       if (stacked) {
@@ -196,7 +198,8 @@ function renderLine(el: ChartElement, width: number, height: number, pad: number
         if (percent && totals) val = totals[i] ? val / totals[i] : 0;
       }
       const y = height - pad - scale(val) * chartH;
-      d += i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`;
+      d += i === previousIndex + 1 ? ` L ${x} ${y}` : ` M ${x} ${y}`;
+      previousIndex = i;
     });
     parts.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="2" />`);
     if (el.showDataLabels) {
@@ -246,12 +249,13 @@ function renderArea(el: ChartElement, width: number, height: number, pad: number
     const topY: number[] = [];
     const botY: number[] = [];
     (s.values || []).forEach((v, i) => {
+      if (!Number.isFinite(v)) return;
       const prev = stacked ? (v >= 0 ? positiveBaseline[i] : negativeBaseline[i]) : 0;
       const val = stacked ? (prev + (percent && totals ? (totals[i] ? v / totals[i] : 0) : v)) : v;
       const top = height - pad - scale(val) * chartH;
       const bottom = height - pad - scale(prev) * chartH;
-      topY.push(top);
-      botY.push(bottom);
+      topY[i] = top;
+      botY[i] = bottom;
       if (stacked) {
         if (v >= 0) positiveBaseline[i] = percent && totals ? val : prev + v;
         else negativeBaseline[i] = percent && totals ? val : prev + v;
@@ -259,15 +263,20 @@ function renderArea(el: ChartElement, width: number, height: number, pad: number
     });
     // Build polygon path
     let d = "";
-    for (let i = 0; i < topY.length; i++) {
-      const x = pad + i * xStep;
-      d += i === 0 ? `M ${x} ${topY[i]}` : ` L ${x} ${topY[i]}`;
+    for (let start = 0; start < topY.length; start++) {
+      if (topY[start] === undefined) continue;
+      let end = start;
+      d += ` M ${pad + start * xStep} ${topY[start]}`;
+      while (end + 1 < topY.length && topY[end + 1] !== undefined) {
+        end++;
+        d += ` L ${pad + end * xStep} ${topY[end]}`;
+      }
+      for (let i = end; i >= start; i--) {
+        d += ` L ${pad + i * xStep} ${botY[i]}`;
+      }
+      d += " Z";
+      start = end;
     }
-    for (let i = botY.length - 1; i >= 0; i--) {
-      const x = pad + i * xStep;
-      d += ` L ${x} ${botY[i]}`;
-    }
-    d += " Z";
     parts.push(`<path d="${d}" fill="${color}" fill-opacity="0.6" stroke="none" />`);
   });
 
@@ -299,6 +308,7 @@ function chartDomain(el: ChartElement, catCount: number, stacked: boolean, perce
     }
   } else {
     for (const series of el.series) for (const value of series.values || []) {
+      if (!Number.isFinite(value)) continue;
       min = Math.min(min, value);
       max = Math.max(max, value);
     }
