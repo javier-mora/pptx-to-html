@@ -341,11 +341,11 @@ function getParagraphText(p: Element): string {
     } else if (ln === "br") {
       out += "\n";
     } else if (ln === "fld") {
-      // Fields can contain runs inside
-      const runs = child.getElementsByTagNameNS("*", "r");
-      for (const r of Array.from(runs)) {
-        const t = (r as Element).getElementsByTagNameNS("*", "t")[0]?.textContent ?? "";
-        out += t;
+      // DrawingML fields store their cached text directly in a:t. Reading
+      // text nodes also preserves support for fields containing nested runs.
+      const texts = child.getElementsByTagNameNS("*", "t");
+      for (const t of Array.from(texts)) {
+        out += (t as Element).textContent ?? "";
       }
     } else if (ln === "tab") {
       out += "\t";
