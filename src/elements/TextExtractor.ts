@@ -221,14 +221,22 @@ export class TextExtractor {
           const levelFont = readRunFont(levelPr?.getElementsByTagNameNS("*", "defRPr")[0], baseFont, themeColors);
           const pPr = it.paragraph.getElementsByTagNameNS("*", "pPr")[0];
           const paragraphFont = readRunFont(pPr?.getElementsByTagNameNS("*", "defRPr")[0], levelFont, themeColors);
-          const inlineHtml = renderParagraphRuns(it.paragraph, paragraphFont, themeColors);
+          const spacing = pPr?.getElementsByTagNameNS("*", "lnSpc")[0]
+            ?? levelPr?.getElementsByTagNameNS("*", "lnSpc")[0];
+          const percent = Number(spacing?.getElementsByTagNameNS("*", "spcPct")[0]?.getAttribute("val"));
+          const points = Number(spacing?.getElementsByTagNameNS("*", "spcPts")[0]?.getAttribute("val"));
+          const lineHeight = Number.isFinite(percent) && percent > 0 ? String(percent / 100000)
+            : Number.isFinite(points) && points > 0 ? `${points / 100}pt` : "normal";
+          const inlineHtml = renderParagraphRuns(it.paragraph, paragraphFont, themeColors, lineHeight);
           if (it.kind === "p") {
             if (open) {
               parts.push(open.kind === "ul" ? "</ul>" : "</ol>");
               open = null;
             }
             if (it.text.trim()) {
-              parts.push(`<div style="margin-left:${it.lvl * 24}px">${inlineHtml}</div>`);
+              // A zero-size paragraph strut lets each line use the actual run
+              // metrics instead of the text box's larger default font size.
+              parts.push(`<div style="margin-left:${it.lvl * 24}px;font-size:0;line-height:${lineHeight}">${inlineHtml}</div>`);
             }
             continue;
           }
@@ -291,19 +299,24 @@ function readRunFont(properties: Element | undefined, base: RunFont, themeColors
   return font;
 }
 
-function renderParagraphRuns(parent: Element, base: RunFont, themeColors: Record<string, string>): string {
+function renderParagraphRuns(parent: Element, base: RunFont, themeColors: Record<string, string>, lineHeight = "normal"): string {
   let html = "";
+  let previousFont = base;
   for (const child of Array.from(parent.childNodes)) {
     if (child.nodeType !== 1) continue;
     const node = child as Element;
-    if (node.localName === "br") html += "<br>";
-    else if (node.localName === "tab") html += "\t";
+    if (node.localName === "br") {
+      const font = readRunFont(node.getElementsByTagNameNS("*", "rPr")[0], previousFont, themeColors);
+      html += `<br style="font-size:${font.size}pt;line-height:${lineHeight}">`;
+    }
+    else if (node.localName === "tab") html += `<span style="font-size:${base.size}pt;line-height:${lineHeight}">\t</span>`;
     else if (node.localName === "r" || node.localName === "fld") {
       // Each run inherits paragraph defaults independently, never its sibling.
       const properties = Array.from(node.children).find((item) => item.localName === "rPr");
       const font = readRunFont(properties, base, themeColors);
-      const content = renderParagraphRuns(node, font, themeColors);
-      html += `<span style="font-family:${cssFontFamily(font.name)};font-size:${font.size}pt;font-weight:${font.weight || "normal"};color:${safeColor(font.color, "#000")}">${content}</span>`;
+      previousFont = font;
+      const content = renderParagraphRuns(node, font, themeColors, lineHeight);
+      html += `<span style="line-height:${lineHeight};font-family:${cssFontFamily(font.name)};font-size:${font.size}pt;font-weight:${font.weight || "normal"};color:${safeColor(font.color, "#000")}">${content}</span>`;
     } else if (node.localName === "t") {
       html += escapeHtml(node.textContent ?? "").replace(/\n/g, "<br>");
     }

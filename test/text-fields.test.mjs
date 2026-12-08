@@ -201,3 +201,17 @@ test("aplica la luminancia del PPTX a los textos y colores de cabecera", () => {
   });
   assert.equal(light.font.color, "#e2f0d9");
 });
+
+test("las líneas usan el tamaño real de sus fragmentos y el espaciado del párrafo", () => {
+  const [normal] = extract(paragraph(styledRun("Texto pequeño", { attributes: { sz: "1000" } })));
+  assert.match(normal.html, /font-size:0;line-height:normal/);
+  assert.match(normal.html, /line-height:normal;[^>]*font-size:10pt/);
+  for (const [kind, value, css] of [["spcPct", "90000", "0.9"], ["spcPts", "1400", "14pt"]]) {
+    const [result] = extract(paragraph(
+      element("pPr", [element("lnSpc", [element(kind, [], "", { val: value })])]),
+      styledRun("A", { attributes: { sz: "1000" } }), element("br"), run("B"),
+    ));
+    assert.ok(result.html.includes(`font-size:0;line-height:${css}`));
+    assert.ok(result.html.includes(`<br style="font-size:10pt;line-height:${css}">`));
+  }
+});
