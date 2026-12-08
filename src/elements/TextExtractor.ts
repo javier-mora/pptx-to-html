@@ -153,9 +153,12 @@ export class TextExtractor {
         paraItems.push({ kind, text: paraText, paragraph: p, lvl: isNaN(lvl) ? 0 : lvl, listStyle });
       }
 
-      // Resolve only shape-wide color here; paragraph styles stay local.
-      const spPr = shape.querySelector("p\\:spPr, spPr");
-      color = XmlHelper.getColorFromElement(spPr?.querySelector("*|solidFill") || null, themeColors);
+      // A shape's fill is its background, never the default text color.
+      // Text inherits the shape's font reference, then the theme text color.
+      const shapeStyle = Array.from(shape.children).find((child) => child.localName === "style");
+      const fontRef = shapeStyle?.getElementsByTagNameNS("*", "fontRef")[0];
+      color = XmlHelper.getColorFromElement(fontRef ?? null, themeColors)
+        ?? themeColors.tx1 ?? themeColors.dk1;
 
       const content = textRuns.join("\n");
       // Filter default placeholder sample text for non-slide contexts

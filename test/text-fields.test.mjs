@@ -146,3 +146,39 @@ test("conserva saltos en los extremos y separaciones entre párrafos", () => {
   assert.equal(result.content, "\nA\n\nB");
   assert.match(result.html, /<br[^>]*><span[^>]*>A<\/span><br[^>]*><\/div>/);
 });
+
+function extractColoredShape({ background = "F2F8EC", reference, content = run("Texto"), theme = {} } = {}) {
+  return TextExtractor.extract(element("spTree", [element("sp", [
+    element("spPr", [element("solidFill", [element("srgbClr", [], "", { val: background })])]),
+    ...(reference ? [element("style", [element("fontRef", [reference])])] : []),
+    element("txBody", [paragraph(content)]),
+  ])]), theme)[0];
+}
+
+test("el fondo claro de una forma no se usa como color del texto", () => {
+  const result = extractColoredShape({ theme: { dk1: "#3B3838" } });
+  assert.equal(result.font.color, "#3B3838");
+  assert.match(result.html, /color:#3B3838/);
+  assert.doesNotMatch(result.html, /F2F8EC/);
+});
+
+test("hereda el color de fontRef y respeta colores explícitos de cada run", () => {
+  const reference = element("schemeClr", [], "", { val: "accent1" });
+  const result = extractColoredShape({ reference, theme: { accent1: "#548235" } });
+  assert.equal(result.font.color, "#548235");
+  assert.match(result.html, /color:#548235/);
+  const explicit = extractColoredShape({ reference, theme: { accent1: "#548235" }, content:
+    styledRun("Blanco", { attributes: {}, children: [
+      element("solidFill", [element("srgbClr", [], "", { val: "FFFFFF" })]),
+    ] }),
+  });
+  assert.match(explicit.html, /color:#FFFFFF">Blanco/);
+});
+
+test("respeta alias de texto resueltos en el tema", () => {
+  const result = extractColoredShape({
+    reference: element("schemeClr", [], "", { val: "tx1" }),
+    theme: { tx1: "#3B3838", dk1: "#000000" },
+  });
+  assert.equal(result.font.color, "#3B3838");
+});

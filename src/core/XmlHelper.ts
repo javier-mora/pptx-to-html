@@ -142,7 +142,7 @@ export class XmlHelper {
           tx2: "dk2"
         };
         const resolvedKey = aliasMap[val] || val;
-        const resolved = themeColors[resolvedKey];
+        const resolved = themeColors[val] ?? themeColors[resolvedKey];
         return resolved ? XmlHelper.applyAlpha(resolved, scheme) : undefined;
       }
       return undefined;
